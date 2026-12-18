@@ -4,6 +4,10 @@ Turn the OPPO Snap Key into a timed flashlight switch and a shortcut to Circle t
 
 **Version 0.3.0 · Tested on OPPO Find X9 Pro (CPH2791), ColorOS 17 · Android 14+ required**
 
+**[Download the signed Android APK](https://github.com/NishantKhatri1983/SnapRelay/releases/download/v0.3.0/SnapRelay-0.3.0.apk)** · [Release notes and SHA-256](https://github.com/NishantKhatri1983/SnapRelay/releases/tag/v0.3.0)
+
+Open the downloaded APK on your phone to install it. You do not need to compile anything. **Physical button detection requires [one-time ADB setup](#enable-button-detection)** on a fresh install.
+
 > This is device-specific software. It relies on a ColorOS key-event log format and requires broad Android log access. Read [Permissions and privacy](#permissions-and-privacy) before installing. Other devices or firmware revisions may not expose the same events.
 
 ## Recommended layout
@@ -28,9 +32,20 @@ Use the sliders or **− / +** buttons below the gesture list. Settings save aut
 - **Auto-off:** 1–60 seconds in one-second steps. **0 disables activation** rather than leaving the light on indefinitely.
 - Press again to turn the light off early. A countdown shows the remaining time in the app. Only the flashlight can be triggered by Snap Relay while locked.
 
-## Build and install
+## Enable button detection
 
-The repository contains source, not a pre-signed download. On Windows use PowerShell 7, JDK 17, Android SDK Platform 36, Build Tools 36.0.0 and Platform Tools. Set `JAVA_HOME` and `ANDROID_HOME` to their installation directories.
+After installing, review [Permissions and privacy](#permissions-and-privacy). If you trust this build, connect your phone to a trusted computer with [Android Platform Tools](https://developer.android.com/tools/releases/platform-tools). With `adb` on your PATH and only your own phone connected and authorized, run:
+
+```shell
+adb devices
+adb shell pm grant local.snaprelay android.permission.READ_LOGS
+```
+
+Open Snap Relay, configure the gesture labels, and tap **Start listening**. Allow notifications and respond to Android's log-access prompt while the app is visible. The computer is not required during use. Turn off debugging when finished.
+
+## Build from source (optional)
+
+On Windows use PowerShell 7, JDK 17, Android SDK Platform 36, Build Tools 36.0.0 and Platform Tools. Set `JAVA_HOME` and `ANDROID_HOME` to their installation directories.
 
 ```powershell
 git clone https://github.com/NishantKhatri1983/SnapRelay.git
@@ -40,16 +55,15 @@ cd SnapRelay
 
 The script runs the gesture replay and timer tests, compiles Java, packages the app, signs it locally, verifies its signature and lists its permissions. No Gradle or external app dependencies are needed. **Keep `out/local.p12` and `out/local.pass` private and backed up together.** The script generates them on the first build. A different key cannot update an existing installation in place.
 
-After reviewing the code and permissions, connect a single authorized phone to a trusted computer:
+To install your own build instead of the release APK, connect one authorized phone and run:
 
 ```powershell
 $adb = Join-Path $env:ANDROID_HOME 'platform-tools/adb.exe'
 & $adb devices
 & $adb install -r ./out/SnapRelay.apk
-& $adb shell pm grant local.snaprelay android.permission.READ_LOGS
 ```
 
-Open Snap Relay, configure the gesture labels, and tap **Start listening**. Allow notifications and respond to Android's log-access prompt while the app is visible. The computer is not required during use. Turn off debugging when finished.
+Then follow [Enable button detection](#enable-button-detection).
 
 ## Permissions and privacy
 
