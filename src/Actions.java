@@ -1,0 +1,48 @@
+package local.snaprelay;
+
+import android.app.*;
+import android.content.*;
+import android.os.*;
+import android.widget.Toast;
+
+final class Actions {
+    static final String[] GESTURES = {"Single press", "Double press", "Hold & release"};
+    static final String[] LABELS = {"Flashlight", "Screenshot", "Circle to Search", "Do nothing"};
+    static final String CH = "requests";
+    static SharedPreferences prefs(Context c) { return c.getSharedPreferences("actions", 0); }
+    static int choice(Context c, int gesture) { return prefs(c).getInt("g"+gesture, gesture); }
+    static boolean locked(Context c) {
+        return c.getSystemService(KeyguardManager.class).isKeyguardLocked() || !c.getSystemService(PowerManager.class).isInteractive();
+    }
+    static void say(Context c, String msg) { Toast.makeText(c, msg, Toast.LENGTH_SHORT).show(); }
+    static String run(Context c, int what) {
+        if (what == 3) return "No action";
+        if (what == 0) return Torch.toggle(c.getApplicationContext());
+        if (locked(c)) return "Skipped while locked";
+        if (what == 2) {
+            long request = SystemClock.elapsedRealtime();
+            Intent search = new Intent(c,SearchActivity.class)
+                    .putExtra("request",request)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            try {
+                c.startActivity(search);
+            } catch (RuntimeException denied) {
+                return "Search blocked · check Direct search";
+            }
+            if (c instanceof Listener) ((Listener)c).watchLaunch(request);
+            return "Search requested";
+        }
+        Intent i = new Intent(c, ShotActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+        if (c instanceof Activity) { c.startActivity(i); return "Requested"; }
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(CH,"Tap to finish an action",NotificationManager.IMPORTANCE_HIGH));
+        if (!nm.areNotificationsEnabled() || nm.getNotificationChannel(CH).getImportance()==0) return "Notifications disabled";
+        Notification n = new Notification.Builder(c, CH).setSmallIcon(android.R.drawable.ic_menu_view)
+                .setContentTitle("Screenshot").setContentText("Tap to request a single screenshot")
+                .setTimeoutAfter(12000).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setContentIntent(PendingIntent.getActivity(c, what, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build();
+        nm.notify(201,n);
+        return "Tap notification · "+LABELS[what];
+    }
+}

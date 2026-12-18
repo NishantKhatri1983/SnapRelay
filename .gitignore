@@ -1,0 +1,23 @@
+# Build output includes a locally generated signing key and its password.
+/out/
+*.pass
+*.p12
+*.jks
+*.keystore
+*.pem
+*.key
+*.apk
+*.idsig
+*.aab
+*.zip
+*.log
+*.class
+*.dex
+local.properties
+key.properties
+.env*
+.idea/
+.gradle/
+.vscode/
+.DS_Store
+Thumbs.db
