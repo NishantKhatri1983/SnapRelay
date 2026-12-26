@@ -2,7 +2,9 @@
 
 Turn the OPPO Snap Key into a timed flashlight switch and a shortcut to Circle to Search, while keeping native screenshots on hold. Snap Relay is a standalone Java app for Android. It needs no root, Shizuku, accessibility service, or network permission.
 
-**Version 0.3.0 · Tested on OPPO Find X9 Pro (CPH2791), ColorOS 17 · Android 14+ required**
+**Signed release: 0.3.0 · Tested on OPPO Find X9 Pro (CPH2791), ColorOS 17 · Android 14+ required**
+
+**Source on `main`: 0.3.3 (unreleased).** This adds listener recovery and a revised screenshot request. Recovery has been tested in simulation, not yet on a phone. The APK below does not include these changes.
 
 **[Download the signed Android APK](https://github.com/NishantKhatri1983/SnapRelay/releases/download/v0.3.0/SnapRelay-0.3.0.apk)** · [Release notes and SHA-256](https://github.com/NishantKhatri1983/SnapRelay/releases/tag/v0.3.0)
 
@@ -22,7 +24,7 @@ Set **ColorOS Settings → Snap Key → Screenshot**. Then tap each gesture labe
 
 **Why “Do nothing”?** Snap Relay observes the key; it does not cancel the system action. Leaving hold unassigned in the app prevents a second action. The scissors badge and “Hold to take screenshot” reminder on short presses are ColorOS hints, not confirmation of a capture.
 
-To let Snap Relay handle all three gestures instead, set the ColorOS action to **Nothing**. The app’s separate Screenshot action uses an Android consent dialog for each capture and a notification tap when triggered from the background. It saves a PNG to `Pictures/SnapRelay`. Protected content may be blank.
+To let Snap Relay handle all three gestures instead, set the ColorOS action to **Nothing**. The app’s separate Screenshot action requires Android consent for each capture. Version 0.3.0 uses a notification tap when triggered from the background. The 0.3.3 source requests the entire display, including visible notifications and floating windows. With **Display over other apps** access it tries to open the consent dialog directly; without that access it uses a notification when in the background. It saves a PNG to `Pictures/SnapRelay`. Protected content may be blank.
 
 ## Flashlight controls
 
@@ -43,6 +45,13 @@ adb shell pm grant local.snaprelay android.permission.READ_LOGS
 
 Open Snap Relay, configure the gesture labels, and tap **Start listening**. Allow notifications and respond to Android's log-access prompt while the app is visible. The computer is not required during use. Turn off debugging when finished.
 
+## Listener recovery (0.3.3 source only)
+
+- After you start listening, Android may restart the service if the system kills its process. A restart is not guaranteed, and Android may require fresh log consent.
+- If the reader exits unexpectedly, Snap Relay retries after 3, 15 and 60 seconds. It does not poll for key presses or wake the phone for retries. Explicit access errors stop retries.
+- If presses are ignored, tap **Reconnect** in the listener notification and respond to any Android log-access prompt. A quiet reader is not proof that log access is working. Test on the Home screen.
+- **Stop listening** cancels retries. After a reboot, force-stop or update, start listening manually. This version adds no boot receiver or new permissions.
+
 ## Build from source (optional)
 
 On Windows use PowerShell 7, JDK 17, Android SDK Platform 36, Build Tools 36.0.0 and Platform Tools. Set `JAVA_HOME` and `ANDROID_HOME` to their installation directories.
@@ -53,7 +62,7 @@ cd SnapRelay
 ./build.ps1
 ```
 
-The script runs the gesture replay and timer tests, compiles Java, packages the app, signs it locally, verifies its signature and lists its permissions. No Gradle or external app dependencies are needed. **Keep `out/local.p12` and `out/local.pass` private and backed up together.** The script generates them on the first build. A different key cannot update an existing installation in place.
+The script runs gesture, timer and recovery tests, compiles Java, packages the app, signs it locally, verifies its signature and lists its permissions. No Gradle or external app dependencies are needed. **Keep `out/local.p12` and `out/local.pass` private and backed up together.** The script generates them on the first build. A different key cannot update an existing installation in place.
 
 To install your own build instead of the release APK, connect one authorized phone and run:
 

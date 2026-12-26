@@ -4,13 +4,16 @@ import android.app.Activity;
 import android.app.KeyguardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.media.projection.MediaProjectionConfig;
 import android.media.projection.MediaProjectionManager;
 import android.os.Bundle;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.widget.Toast;
 
 public final class ShotActivity extends Activity {
     private static final int CONSENT = 1;
+    static long lastRequested;
 
     static boolean unlocked(Context context) {
         KeyguardManager guard = context.getSystemService(KeyguardManager.class);
@@ -29,9 +32,15 @@ public final class ShotActivity extends Activity {
         }
         // A recreated activity is already waiting for the system's answer.
         if (state != null) return;
+        long request=getIntent().getLongExtra("directRequest",0);
+        if (request!=0 && SystemClock.elapsedRealtime()-request>2500) { finish(); return; }
         try {
             MediaProjectionManager manager = getSystemService(MediaProjectionManager.class);
-            startActivityForResult(manager.createScreenCaptureIntent(), CONSENT);
+            // Request the whole primary display rather than the per-app picker.
+            // Android still owns consent for each new one-shot capture.
+            MediaProjectionConfig screen = MediaProjectionConfig.createConfigForDefaultDisplay();
+            startActivityForResult(manager.createScreenCaptureIntent(screen), CONSENT);
+            lastRequested=request;
         } catch (RuntimeException unavailable) {
             Toast.makeText(this, "Screen capture unavailable", Toast.LENGTH_SHORT).show();
             finish();

@@ -12,7 +12,7 @@ import android.net.Uri;
 import android.view.*;
 import android.widget.*;
 
-public final class MainActivity extends Activity {
+public class MainActivity extends Activity {
     static boolean visible;
     private static final int INK=0xff123832, SUB=0xff45655d, GREEN=0xff0d6c50, PALE=0xffdef3e7;
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -55,19 +55,20 @@ public final class MainActivity extends Activity {
         counts=text(panel,"",13,0xffc6d9d3,false);
         toggle=button(page,"Start listening",true);
         toggle.setOnClickListener(v->{
-            if (Listener.active) stopService(new Intent(this,Listener.class));
+            if (Listener.active) startService(new Intent(this,Listener.class).setAction("STOP"));
             else if (!grant(Manifest.permission.READ_LOGS)) setup();
             else if (!grant(Manifest.permission.POST_NOTIFICATIONS)) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},10);
             else start();
         });
+        text(page,"Automatic recovery is on during a session. If presses stop working, tap Reconnect in the notification and allow log access if prompted. Stop ends all retries.",14,SUB,false);
         text(page,"\nGestures",21,INK,true);
         for (int n=0;n<3;n++) mapping(n);
         text(page,"Single waits 350 ms. Hold for 650 ms, then release. Only the flashlight can run while locked.",14,SUB,false);
         flashlightSettings();
         LinearLayout info=box(page,false,PALE);
-        text(info,"Direct search",17,INK,true);
-        text(info,"Circle to Search opens directly when unlocked. If Android blocks it outside this app, allow Display over other apps. This grants overlay capability, but Snap Relay uses it only to launch search, not to draw floating windows.",14,INK,false);
-        access=button(info,"Direct search access",false);
+        text(info,"Direct search & screenshots",17,INK,true);
+        text(info,"Screenshot requests the entire screen, including visible notifications and floating windows. Android asks for approval each time. Display over other apps lets Snap Relay open search or the capture dialog directly. Without access, tap the screenshot notification.",14,INK,false);
+        access=button(info,"Direct access",false);
         access.setBackground(bg(Color.WHITE,24));
         access.setOnClickListener(v->{
             try { startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:"+getPackageName()))); }
@@ -148,7 +149,7 @@ public final class MainActivity extends Activity {
     }
     private boolean grant(String p) { return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED; }
     private void start() {
-        try { startForegroundService(new Intent(this,Listener.class)); }
+        try { startForegroundService(new Intent(this,Listener.class).setAction("START")); }
         catch (RuntimeException e) { Actions.say(this,"Start blocked: "+e.getClass().getSimpleName()); }
     }
     @Override public void onRequestPermissionsResult(int id,String[] perms,int[] results) {

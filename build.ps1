@@ -8,10 +8,11 @@ Push-Location $PSScriptRoot
 try {
   $work="out\run-$([Guid]::NewGuid().ToString('N').Substring(0,8))"
   New-Item -ItemType Directory -Path "$work\classes","$work\dex","$work\test" | Out-Null
-  run "$Jdk\bin\javac.exe" --release 8 -encoding UTF-8 -d "$work\test" src\KeyStream.java src\TorchTiming.java test\Replay.java test\TorchTest.java
+  run "$Jdk\bin\javac.exe" --release 8 -encoding UTF-8 -d "$work\test" src\KeyStream.java src\TorchTiming.java src\Recovery.java test\Replay.java test\TorchTest.java test\RecoveryTest.java
   run "$Jdk\bin\java.exe" -cp "$work\test" local.snaprelay.Replay
   run "$Jdk\bin\java.exe" -cp "$work\test" local.snaprelay.TorchTest
-  $sources=@('Actions','KeyStream','Listener','MainActivity','SearchActivity','ShotActivity','ShotService','Torch','TorchTiming') | ForEach-Object { "src\$_.java" }
+  run "$Jdk\bin\java.exe" -cp "$work\test" local.snaprelay.RecoveryTest
+  $sources=@('Actions','KeyStream','Listener','MainActivity','SearchActivity','ShotActivity','ShotService','Torch','TorchTiming','Recovery','ReconnectActivity') | ForEach-Object { "src\$_.java" }
   run "$Jdk\bin\javac.exe" --release 8 -encoding UTF-8 -classpath $platform -d "$work\classes" @sources
   run "$Jdk\bin\jar.exe" cf "$work\app.jar" -C "$work\classes" .
   run "$bt\d8.bat" --release --min-api 34 --lib $platform --output "$work\dex" "$work\app.jar"

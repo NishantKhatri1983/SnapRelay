@@ -3,6 +3,7 @@ package local.snaprelay;
 import android.app.*;
 import android.content.*;
 import android.os.*;
+import android.provider.Settings;
 import android.widget.Toast;
 
 final class Actions {
@@ -32,9 +33,21 @@ final class Actions {
             if (c instanceof Listener) ((Listener)c).watchLaunch(request);
             return "Search requested";
         }
+        if (what != 1 || !ShotActivity.unlocked(c)) return "Screenshot skipped";
         Intent i = new Intent(c, ShotActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-        if (c instanceof Activity) { c.startActivity(i); return "Requested"; }
+        boolean foreground = c instanceof Activity || MainActivity.visible;
+        if (foreground || Settings.canDrawOverlays(c)) {
+            long request=SystemClock.elapsedRealtime();
+            try {
+                c.startActivity(i.putExtra("directRequest",request));
+                if (c instanceof Listener) ((Listener)c).watchCapture(request);
+                return "Screenshot consent requested";
+            } catch (RuntimeException blocked) {
+                return "Screenshot blocked · check direct access";
+            }
+        }
+        // Only the no-access background path needs a user tap to launch the activity.
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CH,"Tap to finish an action",NotificationManager.IMPORTANCE_HIGH));
         if (!nm.areNotificationsEnabled() || nm.getNotificationChannel(CH).getImportance()==0) return "Notifications disabled";
