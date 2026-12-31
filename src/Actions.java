@@ -25,8 +25,16 @@ final class Actions {
     }
     static void say(Context c, String msg) { Toast.makeText(c, msg, Toast.LENGTH_SHORT).show(); }
     static String run(Context c, int what) {
+        return run(c, what, -1, -1, DevModeBridge.useBridge(c));
+    }
+    static String run(Context c, int what, int torchLevel, int torchSeconds, boolean useBridge) {
         if (what == 3) return "No action";
-        if (what == 0) return Torch.toggle(c.getApplicationContext());
+        if (what == 0) {
+            Context app = c.getApplicationContext();
+            return torchSeconds >= 0 && torchLevel >= 1
+                    ? Torch.toggle(app, torchLevel, torchSeconds)
+                    : Torch.toggle(app);
+        }
         if (locked(c)) return "Skipped while locked";
         if (what == 2) {
             long request = SystemClock.elapsedRealtime();
@@ -42,7 +50,7 @@ final class Actions {
             return "Search requested";
         }
         if (what != 1 || !ShotActivity.unlocked(c)) return "Screenshot skipped";
-        if (DevModeBridge.useBridge(c) && DevModeBridge.isTrustedProvider(c)) {
+        if (useBridge && DevModeBridge.isTrustedProvider(c)) {
             Context app = c.getApplicationContext();
             DevModeBridge.requestScreenshot(app, code -> {
                 if (code == DevModeBridge.REPLY_OK) {
@@ -57,7 +65,7 @@ final class Actions {
         }
         Intent i = new Intent(c, ShotActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-        boolean foreground = c instanceof Activity || MainActivity.visible;
+        boolean foreground = c instanceof Activity || Listener.isUiVisible();
         if (foreground || Settings.canDrawOverlays(c)) {
             long request=SystemClock.elapsedRealtime();
             try {

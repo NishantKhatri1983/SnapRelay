@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.snaprelay" android:versionCode="9" android:versionName="0.3.5">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.snaprelay" android:versionCode="10" android:versionName="0.3.6">
     <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="36"/>
     <uses-permission android:name="android.permission.READ_LOGS"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
@@ -20,14 +20,15 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <activity android:name=".ReconnectActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:launchMode="singleTask"/>
-        <service android:name=".Listener" android:exported="false" android:foregroundServiceType="specialUse">
+        <activity android:name=".ReconnectActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
+        <!-- Isolated headless process so the 24/7 foreground service never holds UI/HWUI/GPU memory. -->
+        <service android:name=".Listener" android:process=":listen" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Listen for OPPO hardware Snap Key events during an explicit user-started session"/>
         </service>
         <activity android:name=".SearchActivity" android:exported="false" android:taskAffinity="" android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
         <activity android:name=".ShotActivity" android:exported="false" android:taskAffinity="" android:excludeFromRecents="true" android:theme="@android:style/Theme.Translucent.NoTitleBar"/>
-        <service android:name=".ShotService" android:exported="false" android:foregroundServiceType="mediaProjection"/>
-        <receiver android:name=".BootReceiver" android:exported="false">
+        <service android:name=".ShotService" android:process=":shot" android:exported="false" android:foregroundServiceType="mediaProjection"/>
+        <receiver android:name=".BootReceiver" android:process=":listen" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>

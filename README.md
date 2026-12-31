@@ -2,9 +2,9 @@
 
 Turn the OPPO Snap Key into a timed flashlight switch and a shortcut to Circle to Search, while keeping native screenshots on hold. Snap Relay is a standalone Java app for Android. It needs no root, Shizuku, accessibility service, or network permission.
 
-**Signed release: 0.3.5 · Tested on OPPO Find X9 Pro (CPH2791), ColorOS 17 · Android 14+ required**
+**Signed release: 0.3.6 · Tested on OPPO Find X9 Pro (CPH2791), ColorOS 17 · Android 14+ required**
 
-**[Download the signed Android APK (v0.3.5)](https://github.com/NishantKhatri1983/SnapRelay/releases/download/v0.3.5/SnapRelay-0.3.5.apk)** · [Release notes and SHA-256](https://github.com/NishantKhatri1983/SnapRelay/releases/tag/v0.3.5)
+**[Download the signed Android APK (v0.3.6)](https://github.com/NishantKhatri1983/SnapRelay/releases/download/v0.3.6/SnapRelay-0.3.6.apk)** · [Release notes and SHA-256](https://github.com/NishantKhatri1983/SnapRelay/releases/tag/v0.3.6)
 
 Open the downloaded APK on your phone to install or update it in place over `0.3.0` / `0.3.4`. You do not need to compile anything. **Physical button detection requires either [Dev Mode Tiles](#dev-mode-tiles-integration-optional) on Wi-Fi or [one-time ADB setup](#enable-button-detection)** on a fresh install.
 

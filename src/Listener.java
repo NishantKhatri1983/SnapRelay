@@ -13,15 +13,27 @@ import android.util.Log;
 import java.io.*;
 import java.util.function.IntConsumer;
 
+/**
+ * Runs in the dedicated headless {@code :listen} process so no Activity/HWUI/GPU memory
+ * stays resident while listening in the background.
+ */
 public final class Listener extends Service {
-    static boolean active;
-    static String status = "Stopped", result = "No gestures yet";
-    static String mode = "Off";
-    static int background, matches, markers;
-    static int accessState = Recovery.STOPPED;
     static final String WANTED = "listeningRequested";
     static final String CHANNEL_LISTEN = "listen";
     static final int NOTIF_ACTIVE = 200, NOTIF_REQUEST = 201, NOTIF_PAUSED = 202;
+
+    // UI <-> :listen Messenger protocol (no polling when UI is closed).
+    static final int MSG_SUBSCRIBE = 1;
+    static final int MSG_UNSUBSCRIBE = 2;
+    static final int MSG_RELOAD_PREFS = 3;
+    static final int MSG_TRY_TORCH = 4;
+    static final int MSG_STOP_TORCH = 5;
+    static final int MSG_STATE = 10;
+
+    static boolean active;
+    static String status = "Stopped", result = "No gestures yet", mode = "Off";
+    static int background, matches, markers;
+    static int accessState = Recovery.STOPPED;
 
     private static final int END_EOF = 0, END_DENIED = 1, END_LIMITED = 2;
     private static final long BRIDGE_APPROVAL_RETRY_MS = 30000L;
@@ -30,6 +42,8 @@ public final class Listener extends Service {
     private static Listener instance;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Recovery recovery = new Recovery();
+    private final Messenger uiEndpoint = new Messenger(new Handler(Looper.getMainLooper(), this::handleUiMessage));
+    private Messenger uiClient;
     private volatile Reader reader;
     private DevModeBridge.StreamClient bridge;
     private ConnectivityManager.NetworkCallback wifiCallback;
@@ -42,6 +56,101 @@ public final class Listener extends Service {
     private long pendingSearch;
     private long pendingCapture;
 
+    // Cached preferences in RAM so key presses never hit SharedPreferences on disk.
+    private int g0, g1, g2, torchLevel = 2, torchSeconds = TorchTiming.DEFAULT;
+    private boolean useBridgePref = true;
+
+    private boolean handleUiMessage(Message msg) {
+        switch (msg.what) {
+            case MSG_SUBSCRIBE:
+                uiClient = msg.replyTo;
+                pushState();
+                break;
+            case MSG_UNSUBSCRIBE:
+                if (msg.replyTo == null || uiClient == null
+                        || msg.replyTo.getBinder().equals(uiClient.getBinder())) {
+                    uiClient = null;
+                }
+                break;
+            case MSG_RELOAD_PREFS: {
+                Bundle b = msg.getData();
+                if (b != null) {
+                    g0 = b.getInt("g0", g0);
+                    g1 = b.getInt("g1", g1);
+                    g2 = b.getInt("g2", g2);
+                    torchLevel = b.getInt(Torch.LEVEL, torchLevel);
+                    torchSeconds = b.getInt(Torch.SECONDS, torchSeconds);
+                    useBridgePref = b.getBoolean(DevModeBridge.PREF_USE_BRIDGE, useBridgePref);
+                    if (torchSeconds == 0) Torch.stop();
+                } else {
+                    loadPrefs();
+                }
+                break;
+            }
+            case MSG_TRY_TORCH: {
+                String out = Torch.toggle(getApplicationContext(), torchLevel, torchSeconds);
+                result = out;
+                notifyStateChanged();
+                break;
+            }
+            case MSG_STOP_TORCH:
+                Torch.stop();
+                pushState();
+                break;
+        }
+        return true;
+    }
+
+    private void loadPrefs() {
+        SharedPreferences p = Actions.prefs(this);
+        g0 = p.getInt("g0", Actions.defaultChoice(0));
+        g1 = p.getInt("g1", Actions.defaultChoice(1));
+        g2 = p.getInt("g2", Actions.defaultChoice(2));
+        torchLevel = p.getInt(Torch.LEVEL, 2);
+        torchSeconds = TorchTiming.seconds(p.getInt(Torch.SECONDS, TorchTiming.DEFAULT));
+        useBridgePref = p.getBoolean(DevModeBridge.PREF_USE_BRIDGE, true);
+    }
+
+    private int cachedChoice(int gesture) {
+        if (gesture == 1) return g1;
+        if (gesture == 2) return g2;
+        return g0;
+    }
+
+    private void pushState() {
+        Messenger target = uiClient;
+        if (target == null) return;
+        Bundle b = new Bundle(8);
+        b.putBoolean("active", active);
+        b.putString("status", status);
+        b.putString("result", result);
+        b.putString("mode", mode);
+        b.putInt("access", accessState);
+        b.putInt("matches", matches);
+        b.putInt("markers", markers);
+        b.putInt("torch", Torch.remaining());
+        Message m = Message.obtain(null, MSG_STATE);
+        m.setData(b);
+        try {
+            target.send(m);
+        } catch (RemoteException | RuntimeException dead) {
+            uiClient = null;
+        }
+    }
+
+    private void notifyStateChanged() {
+        if (active) {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null) nm.notify(NOTIF_ACTIVE, notification());
+        }
+        pushState();
+    }
+
+    static boolean isUiVisible() {
+        Listener current = instance;
+        return current != null && current.uiClient != null;
+    }
+
     static boolean sendScreenshotIfBound(IntConsumer done) {
         Listener current = instance;
         if (current == null || current.bridge == null || !current.bridge.isReady()) return false;
@@ -51,10 +160,7 @@ public final class Listener extends Service {
     static void updateActionOutcome(String message) {
         result = message;
         Listener current = instance;
-        if (current != null && active) {
-            NotificationManager nm = current.getSystemService(NotificationManager.class);
-            if (nm != null) nm.notify(NOTIF_ACTIVE, current.notification());
-        }
+        if (current != null) current.notifyStateChanged();
     }
 
     private boolean granted() {
@@ -62,11 +168,11 @@ public final class Listener extends Service {
     }
 
     private boolean canUseBridge() {
-        return !forceLocal && DevModeBridge.useBridge(this) && DevModeBridge.isTrustedProvider(this);
+        return !forceLocal && useBridgePref && DevModeBridge.isTrustedProvider(this);
     }
 
-    static String accessLabel() {
-        switch (accessState) {
+    static String accessLabel(int code) {
+        switch (code) {
             case Recovery.FULL: return "Verified";
             case Recovery.WAITING: return "Checking";
             case Recovery.RETRYING: return "Reconnecting";
@@ -98,16 +204,17 @@ public final class Listener extends Service {
         main.postDelayed(() -> {
             if (!closing && pendingCapture == id && ShotActivity.lastRequested != id) {
                 result = "Capture dialog didn't open · check direct access";
+                pushState();
             }
         }, 3000);
     }
 
     void watchLaunch(long id) {
         pendingSearch = id;
-        // Android can silently decline startActivity. Show diagnostics in the app, never a tap-to-search prompt.
         main.postDelayed(() -> {
             if (!closing && pendingSearch == id && SearchActivity.lastFocused != id) {
                 result = "Search didn't open · check Direct search";
+                pushState();
             }
         }, 2500);
     }
@@ -117,40 +224,54 @@ public final class Listener extends Service {
     @Override public void onCreate() {
         super.onCreate();
         instance = this;
+        loadPrefs();
     }
 
-    @Override public IBinder onBind(Intent intent) { return null; }
+    @Override public IBinder onBind(Intent intent) { return uiEndpoint.getBinder(); }
+
+    @Override public boolean onUnbind(Intent intent) {
+        uiClient = null;
+        return false;
+    }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
-        boolean wanted = Actions.prefs(this).getBoolean(WANTED, false);
+        boolean wanted = WantedFlag.get(this);
         boolean reconnect = "RECONNECT".equals(action);
+        boolean forceReconnect = "FORCE_RECONNECT".equals(action);
         boolean localOnly = "LOCAL".equals(action);
         boolean boot = "BOOT".equals(action);
         boolean restored = boot || intent == null || (flags & START_FLAG_RETRY) != 0;
         NotificationManager nm = getSystemService(NotificationManager.class);
         if ("STOP".equals(action)) {
-            Actions.prefs(this).edit().putBoolean(WANTED, false).commit();
+            WantedFlag.set(this, false);
             closeReader();
             accessState = Recovery.STOPPED;
             mode = "Off";
             nm.cancel(NOTIF_PAUSED);
             result = "Stopped by you";
+            pushState();
             stopSelf();
             return START_NOT_STICKY;
         }
         if (localOnly) forceLocal = true;
-        else if (reconnect) forceLocal = false;
+        else if (reconnect || forceReconnect) forceLocal = false;
 
+        loadPrefs();
         boolean allowedNow = granted() || canUseBridge();
-        if (active && !reconnect && !localOnly) return START_STICKY;
-        if (!recovery.start(restored || reconnect || localOnly, wanted, allowedNow)) {
+        if (active && !forceReconnect && !localOnly
+                && (!reconnect || accessState == Recovery.FULL)) {
+            pushState();
+            return START_STICKY;
+        }
+        if (!recovery.start(restored || reconnect || forceReconnect || localOnly, wanted, allowedNow)) {
             accessState = allowedNow ? Recovery.STOPPED : Recovery.DENIED;
             mode = "Off";
+            pushState();
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (!wanted) Actions.prefs(this).edit().putBoolean(WANTED, true).commit();
+        if (!wanted) WantedFlag.set(this, true);
         closing = paused = bridgeWaiting = notifiedApproval = false;
         active = true;
         accessState = Recovery.WAITING;
@@ -165,7 +286,7 @@ public final class Listener extends Service {
     }
 
     @Override public void onTaskRemoved(Intent rootIntent) {
-        // Keep the user-started foreground listener alive when the app card is swiped away.
+        // Keep the user-started headless foreground listener alive when the UI card is swiped away.
         super.onTaskRemoved(rootIntent);
     }
 
@@ -179,23 +300,29 @@ public final class Listener extends Service {
         bridgeWaiting = false;
 
         if (canUseBridge()) {
-            ensureWifiWatch();
+            // Only watch Wi-Fi while waiting/disconnected — unregister once READY to avoid wakeups.
+            unregisterWifiWatch();
             mode = "Dev Mode Tiles";
             status = "Connecting to Dev Mode Tiles";
             result = "Starting shell key relay";
-            getSystemService(NotificationManager.class).notify(NOTIF_ACTIVE, notification());
+            notifyStateChanged();
             final long streamStart = System.currentTimeMillis();
             DevModeBridge.StreamClient client = new DevModeBridge.StreamClient(this, new DevModeBridge.StreamCallback() {
                 @Override public void onReady() {
                     if (!recovery.current(gen)) return;
                     bridgeWaiting = false;
                     notifiedApproval = false;
+                    unregisterWifiWatch();
                     confirmAccess(gen, "Dev Mode Tiles active (no log prompt)");
                 }
                 @Override public void onLine(String line) {
                     if (!recovery.current(gen)) return;
-                    if (line.contains("restrict listen mode")) markers++;
-                    else if (line.contains(KeyStream.KEY)) event(line, streamStart, gen);
+                    if (line.contains("restrict listen mode")) {
+                        markers++;
+                        pushState();
+                    } else if (line.contains(KeyStream.KEY)) {
+                        event(line, streamStart, gen);
+                    }
                 }
                 @Override public void onEnded(int code) {
                     bridgeEnded(gen, code);
@@ -208,6 +335,7 @@ public final class Listener extends Service {
 
         unregisterWifiWatch();
         mode = "Local logcat";
+        pushState();
         Reader next = new Reader(gen);
         reader = next;
         new Thread(next, "snap-events").start();
@@ -217,16 +345,16 @@ public final class Listener extends Service {
         if (!recovery.current(id)) return;
         bridge = null;
         main.removeCallbacksAndMessages(null);
-        NotificationManager nm = getSystemService(NotificationManager.class);
         long wait = recovery.ended(id, SystemClock.elapsedRealtime(), true, false, false);
         bridgeWaiting = true;
+        ensureWifiWatch();
 
         if (code == DevModeBridge.REPLY_DENIED) {
             accessState = Recovery.LIMITED;
             status = "Approval needed in Dev Mode Tiles";
             result = "Enable Snap Relay key detection in App bridge";
             wait = BRIDGE_APPROVAL_RETRY_MS;
-            if (!notifiedApproval && !MainActivity.visible) {
+            if (!notifiedApproval && uiClient == null) {
                 notifiedApproval = true;
                 notifyPaused(this, status, result);
             }
@@ -244,7 +372,7 @@ public final class Listener extends Service {
             result = DevModeBridge.describe(code) + " · retry in "
                     + (secs >= 60 ? (secs / 60) + " min" : secs + " s");
         }
-        nm.notify(NOTIF_ACTIVE, notification());
+        notifyStateChanged();
         main.postDelayed(() -> {
             if (!recovery.waiting(id) || closing) return;
             beginReader();
@@ -328,14 +456,13 @@ public final class Listener extends Service {
         result = why;
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.cancel(NOTIF_PAUSED);
-        nm.notify(NOTIF_ACTIVE, notification());
+        notifyStateChanged();
     }
 
     private void ended(int id, int reason) {
         if (!recovery.current(id)) return;
         reader = null;
         main.removeCallbacksAndMessages(null);
-        NotificationManager nm = getSystemService(NotificationManager.class);
         boolean denied = reason == END_DENIED;
         boolean limited = reason == END_LIMITED;
         long wait = recovery.ended(id, SystemClock.elapsedRealtime(), granted(), denied, limited);
@@ -352,6 +479,7 @@ public final class Listener extends Service {
             closeReader();
             accessState = (!granted() || denied) ? Recovery.DENIED : Recovery.LIMITED;
             mode = "Off";
+            pushState();
             notifyPaused(this, status, result);
             stopSelf();
             return;
@@ -360,8 +488,8 @@ public final class Listener extends Service {
         long secs = Math.max(1, wait / 1000);
         result = secs >= 60 ? "Retry in " + (secs / 60) + " min · or tap Reconnect"
                 : "Retry in " + secs + " s · or tap Reconnect";
-        nm.notify(NOTIF_ACTIVE, notification());
-        if (recovery.failures() >= 3 && !MainActivity.visible) {
+        notifyStateChanged();
+        if (recovery.failures() >= 3 && uiClient == null) {
             notifyPaused(this, "Tap to reconnect", "Auto-retry active · tap if presses stop");
         }
         main.postDelayed(() -> {
@@ -369,7 +497,7 @@ public final class Listener extends Service {
             status = "Checking log access";
             result = "Retrying stream · tap Reconnect if needed";
             accessState = Recovery.WAITING;
-            nm.notify(NOTIF_ACTIVE, notification());
+            notifyStateChanged();
             beginReader();
         }, wait);
     }
@@ -439,7 +567,7 @@ public final class Listener extends Service {
             emitter.start();
 
             int ownProbes = 0;
-            try (BufferedReader in = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+            try (BufferedReader in = new BufferedReader(new InputStreamReader(p.getInputStream()), 4096)) {
                 for (String line; reader == this && (line = in.readLine()) != null;) {
                     if (LogProbe.isPermissionDenied(line)) return END_DENIED;
                     if (LogProbe.isStreamError(line)) return END_EOF;
@@ -467,13 +595,13 @@ public final class Listener extends Service {
             java.lang.Process p = pb.redirectErrorStream(true).start();
             process = p;
             if (reader != this) return END_EOF;
-            try (BufferedReader in = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+            try (BufferedReader in = new BufferedReader(new InputStreamReader(p.getInputStream()), 2048)) {
                 for (String line; reader == this && (line = in.readLine()) != null;) {
                     if (LogProbe.isPermissionDenied(line)) return END_DENIED;
                     if (LogProbe.isStreamError(line)) return END_EOF;
                     final String s = line;
                     if (s.contains("restrict listen mode")) {
-                        main.post(() -> { if (recovery.current(id)) markers++; });
+                        main.post(() -> { if (recovery.current(id)) { markers++; pushState(); } });
                     } else if (s.contains(KeyStream.KEY)) {
                         main.post(() -> { if (recovery.current(id)) event(s, start, id); });
                     }
@@ -489,7 +617,8 @@ public final class Listener extends Service {
         keys.accept(s, System.currentTimeMillis(), start);
         if (keys.edges != before) {
             status = keys.releases + " releases · " + background + " background gestures";
-            confirmAccess(id, "Key signal received");
+            if (!recovery.confirm(id)) pushState();
+            else confirmAccess(id, "Key signal received");
             schedule();
         }
     }
@@ -501,13 +630,13 @@ public final class Listener extends Service {
 
     private void onGesture(int g) {
         pendingSearch = pendingCapture = 0;
-        if (!MainActivity.visible) background++;
+        if (uiClient == null) background++;
         status = keys.releases + " releases · " + background + " background gestures";
         String outcome;
-        try { outcome = Actions.run(this, Actions.choice(this, g)); }
+        try { outcome = Actions.run(this, cachedChoice(g), torchLevel, torchSeconds, useBridgePref); }
         catch (RuntimeException e) { outcome = e.getClass().getSimpleName(); }
         result = Actions.GESTURES[g] + " · " + outcome;
-        getSystemService(NotificationManager.class).notify(NOTIF_ACTIVE, notification());
+        notifyStateChanged();
     }
 
     @Override public void onDestroy() {

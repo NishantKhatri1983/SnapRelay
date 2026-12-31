@@ -20,15 +20,18 @@ final class Torch extends CameraManager.TorchCallback {
     static int seconds(Context c) {
         return TorchTiming.seconds(Actions.prefs(c).getInt(SECONDS,TorchTiming.DEFAULT));
     }
+    private static Hardware cached;
     static Hardware hardware(Context c) {
+        if (cached != null) return cached;
         CameraManager mgr=c.getSystemService(CameraManager.class);
         try {
             for (String id:mgr.getCameraIdList()) {
                 CameraCharacteristics info=mgr.getCameraCharacteristics(id);
                 if (Boolean.TRUE.equals(info.get(CameraCharacteristics.FLASH_INFO_AVAILABLE)) &&
                         Integer.valueOf(CameraCharacteristics.LENS_FACING_BACK).equals(info.get(CameraCharacteristics.LENS_FACING))) {
-                    return new Hardware(id,info.get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL),
+                    cached=new Hardware(id,info.get(CameraCharacteristics.FLASH_INFO_STRENGTH_MAXIMUM_LEVEL),
                             info.get(CameraCharacteristics.FLASH_INFO_STRENGTH_DEFAULT_LEVEL));
+                    return cached;
                 }
             }
         } catch (CameraAccessException | RuntimeException ignored) {}
@@ -45,19 +48,16 @@ final class Torch extends CameraManager.TorchCallback {
     private boolean waiting=true, owned;
     private int retries;
 
-    private Torch(Context c,Hardware hw) {
-        app=c; hardware=hw; manager=c.getSystemService(CameraManager.class);
-    }
     static int remaining() {
         return current==null || !current.owned ? 0 : current.timer.displaySeconds(SystemClock.elapsedRealtime());
     }
     static void stop() { if (current!=null) current.switchOff(); }
-    static String toggle(Context c) {
+    static String toggle(Context c, int level, int duration) {
         if (current!=null) { stop(); return "Flashlight off requested"; }
-        if (seconds(c)==0) return "Flashlight disabled · 0 s";
+        if (duration==0) return "Flashlight disabled · 0 s";
         Hardware hw=hardware(c);
         if (hw==null) return "Flashlight unavailable";
-        Torch session=new Torch(c,hw);
+        Torch session=new Torch(c,hw,TorchTiming.level(level,hw.max),TorchTiming.seconds(duration));
         current=session;
         try {
             session.manager.registerTorchCallback(session,session.handler);
@@ -66,6 +66,15 @@ final class Torch extends CameraManager.TorchCallback {
             },1500);
         } catch (RuntimeException ex) { session.fail("Flashlight unavailable"); return "Flashlight unavailable"; }
         return "Flashlight toggle requested";
+    }
+    static String toggle(Context c) {
+        Hardware hw=hardware(c);
+        return toggle(c, hw==null ? 1 : hw.selected(c), seconds(c));
+    }
+    private final int targetLevel, targetSeconds;
+    private Torch(Context c,Hardware hw,int level,int duration) {
+        app=c; hardware=hw; manager=c.getSystemService(CameraManager.class);
+        targetLevel=level; targetSeconds=duration;
     }
     @Override public void onTorchModeChanged(String id, boolean on) {
         if (current!=this || !hardware.id.equals(id)) return;
@@ -76,13 +85,13 @@ final class Torch extends CameraManager.TorchCallback {
             return;
         }
         waiting=false;
-        int duration=seconds(app);
+        int duration=targetSeconds;
         if (duration==0) { clear(); return; }
         try {
             if (on) { manager.setTorchMode(id,false); clear(); return; }
             lock=app.getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"SnapRelay:TorchTimer");
             lock.acquire(duration*1000L+5000);
-            if (hardware.max>1) manager.turnOnTorchWithStrengthLevel(id,hardware.selected(app));
+            if (hardware.max>1) manager.turnOnTorchWithStrengthLevel(id,targetLevel);
             else manager.setTorchMode(id,true);
             owned=true;
             timer.start(SystemClock.elapsedRealtime(),duration);
