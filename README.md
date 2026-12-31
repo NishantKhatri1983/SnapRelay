@@ -2,29 +2,27 @@
 
 Turn the OPPO Snap Key into a timed flashlight switch and a shortcut to Circle to Search, while keeping native screenshots on hold. Snap Relay is a standalone Java app for Android. It needs no root, Shizuku, accessibility service, or network permission.
 
-**Signed release: 0.3.0 · Tested on OPPO Find X9 Pro (CPH2791), ColorOS 17 · Android 14+ required**
+**Signed release: 0.3.4 · Tested on OPPO Find X9 Pro (CPH2791), ColorOS 17 (0.3.0 hardware-tested; 0.3.4 recovery unit-tested) · Android 14+ required**
 
-**Source on `main`: 0.3.3 (unreleased).** This adds listener recovery and a revised screenshot request. Recovery has been tested in simulation, not yet on a phone. The APK below does not include these changes.
+**[Download the signed Android APK (v0.3.4)](https://github.com/NishantKhatri1983/SnapRelay/releases/download/v0.3.4/SnapRelay-0.3.4.apk)** · [Release notes and SHA-256](https://github.com/NishantKhatri1983/SnapRelay/releases/tag/v0.3.4)
 
-**[Download the signed Android APK](https://github.com/NishantKhatri1983/SnapRelay/releases/download/v0.3.0/SnapRelay-0.3.0.apk)** · [Release notes and SHA-256](https://github.com/NishantKhatri1983/SnapRelay/releases/tag/v0.3.0)
-
-Open the downloaded APK on your phone to install it. You do not need to compile anything. **Physical button detection requires [one-time ADB setup](#enable-button-detection)** on a fresh install.
+Open the downloaded APK on your phone to install or update it in place over `0.3.0`. You do not need to compile anything. **Physical button detection requires [one-time ADB setup](#enable-button-detection)** on a fresh install.
 
 > This is device-specific software. It relies on a ColorOS key-event log format and requires broad Android log access. Read [Permissions and privacy](#permissions-and-privacy) before installing. Other devices or firmware revisions may not expose the same events.
 
-## Recommended layout
+## Recommended layout (no side popup)
 
-Set **ColorOS Settings → Snap Key → Screenshot**. Then tap each gesture label in Snap Relay to set the middle column. This differs from the fresh-install defaults.
+Set **ColorOS Settings → Snap Key → Nothing**. Snap Relay 0.3.4 uses these fresh-install defaults:
 
-| Physical gesture | Set in Snap Relay | What happens |
+| Physical gesture | Default in Snap Relay | What happens |
 | --- | --- | --- |
 | Single press | Flashlight | Toggles the rear light. It switches off automatically after 15 seconds by default. |
 | Double press | Circle to Search | Requests search on the current screen while unlocked. No notification tap. |
-| Hold for about a second | Do nothing | ColorOS takes a native screenshot. |
+| Hold for about a second | Do nothing | Leaves hold unassigned so ColorOS shows no side popup. Use ColorOS **3-finger swipe** for native screenshots (zero popup, zero banking-app impact). |
 
-**Why “Do nothing”?** Snap Relay observes the key; it does not cancel the system action. Leaving hold unassigned in the app prevents a second action. The scissors badge and “Hold to take screenshot” reminder on short presses are ColorOS hints, not confirmation of a capture.
+**Prefer native hold-to-screenshot instead?** Set **ColorOS Settings → Snap Key → Screenshot** and leave Hold & release on **Do nothing**. Snap Relay observes the key; it does not cancel the system action. Note that while ColorOS owns Screenshot, ColorOS draws a scissors badge and “Hold to take screenshot” reminder on short presses that non-root apps cannot hide.
 
-To let Snap Relay handle all three gestures instead, set the ColorOS action to **Nothing**. The app’s separate Screenshot action requires Android consent for each capture. Version 0.3.0 uses a notification tap when triggered from the background. The 0.3.3 source requests the entire display, including visible notifications and floating windows. With **Display over other apps** access it tries to open the consent dialog directly; without that access it uses a notification when in the background. It saves a PNG to `Pictures/SnapRelay`. Protected content may be blank.
+To trigger Snap Relay's separate Screenshot action from Hold & release (with ColorOS set to **Nothing**), assign **Screenshot** in the app. Android requires consent for each capture (`MediaProjection`), requesting the entire display including visible notifications and floating windows. With **Display over other apps** access it tries to open the consent dialog directly; without that access it uses a notification when in the background. It saves a PNG to `Pictures/SnapRelay`. Protected content may be blank.
 
 ## Flashlight controls
 
@@ -45,12 +43,19 @@ adb shell pm grant local.snaprelay android.permission.READ_LOGS
 
 Open Snap Relay, configure the gesture labels, and tap **Start listening**. Allow notifications and respond to Android's log-access prompt while the app is visible. The computer is not required during use. Turn off debugging when finished.
 
-## Listener recovery (0.3.3 source only)
+## Listener recovery (0.3.4 source)
 
-- After you start listening, Android may restart the service if the system kills its process. A restart is not guaranteed, and Android may require fresh log consent.
-- If the reader exits unexpectedly, Snap Relay retries after 3, 15 and 60 seconds. It does not poll for key presses or wake the phone for retries. Explicit access errors stop retries.
-- If presses are ignored, tap **Reconnect** in the listener notification and respond to any Android log-access prompt. A quiet reader is not proof that log access is working. Test on the Home screen.
-- **Stop listening** cancels retries. After a reboot, force-stop or update, start listening manually. This version adds no boot receiver or new permissions.
+- After you start listening, Android may restart the service (`START_STICKY`) if the system kills its process. A `BootReceiver` also resumes a wanted session after reboot or app update (falling back to a tap-to-resume notification if the OS blocks background start).
+- Each reader first probes log access using only the header PID column (no other app's log text is inspected or stored) to catch Android's silent self-only restriction (`Needs approval`), then immediately attaches the strict `uid=1000` key-tag filter.
+- Transient stream closures or `logd` EOFs retry with capped exponential backoff (`2 s`, `5 s`, `15 s`, `30 s`, `60 s`, `2 min`, `5 min`) instead of stopping permanently after 3 attempts. Backoff resets after 60 s of verified access, even with no key presses.
+- If Android silently restricts access to Snap Relay's own logs or blocks permission, retries pause cleanly, `WANTED` stays set, and a notification prompts you to tap **Reconnect**. Opening Snap Relay also auto-resumes a stopped wanted session.
+- **Stop listening** cancels retries and clears `WANTED` so the listener stays off until you start it again.
+- Use the **Background reliability** card to exempt Snap Relay from ColorOS battery optimization and lock it in Recents.
+
+## About the ColorOS “Hold to take screenshot” side popup
+
+- While **ColorOS Settings → Snap Key** is set to **Screenshot**, ColorOS itself draws the scissors badge and “Hold to take screenshot” reminder on short presses. Non-root apps cannot intercept the key before ColorOS or hide that SystemUI hint window.
+- To remove that popup completely, set **ColorOS Settings → Snap Key → Nothing**. Then either use ColorOS's 3-finger swipe gesture for native screenshots or assign Snap Relay's consent-based Screenshot action (note: Android 14+ requires approval per capture unless using Shizuku or an AccessibilityService, which Snap Relay intentionally avoids to stay compatible with banking apps).
 
 ## Build from source (optional)
 

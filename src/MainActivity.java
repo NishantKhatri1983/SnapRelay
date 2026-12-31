@@ -18,8 +18,9 @@ public class MainActivity extends Activity {
     private final Handler h = new Handler(Looper.getMainLooper());
     private LinearLayout page;
     private TextView status, detail, counts;
-    private Button toggle, access;
+    private Button toggle, reconnect, access, battery;
     private TextView torchState;
+    protected boolean skipAutoStart() { return false; }
     private int dp(int x) { return Math.round(getResources().getDisplayMetrics().density*x); }
     private GradientDrawable bg(int color,int radius) {
         GradientDrawable g=new GradientDrawable(); g.setCornerRadius(dp(radius)); g.setColor(color); return g;
@@ -58,9 +59,16 @@ public class MainActivity extends Activity {
             if (Listener.active) startService(new Intent(this,Listener.class).setAction("STOP"));
             else if (!grant(Manifest.permission.READ_LOGS)) setup();
             else if (!grant(Manifest.permission.POST_NOTIFICATIONS)) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},10);
-            else start();
+            else start("START");
         });
-        text(page,"Automatic recovery is on during a session. If presses stop working, tap Reconnect in the notification and allow log access if prompted. Stop ends all retries.",14,SUB,false);
+        reconnect=button(page,"Reconnect reader now",false);
+        reconnect.setVisibility(View.GONE);
+        reconnect.setOnClickListener(v->{
+            if (!grant(Manifest.permission.READ_LOGS)) setup();
+            else if (!grant(Manifest.permission.POST_NOTIFICATIONS)) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},10);
+            else start("RECONNECT");
+        });
+        text(page,"Streams are verified automatically and retry with backoff if interrupted. Opening Snap Relay resumes a stopped session. Stop ends all retries.",14,SUB,false);
         text(page,"\nGestures",21,INK,true);
         for (int n=0;n<3;n++) mapping(n);
         text(page,"Single waits 350 ms. Hold for 650 ms, then release. Only the flashlight can run while locked.",14,SUB,false);
@@ -74,9 +82,20 @@ public class MainActivity extends Activity {
             try { startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:"+getPackageName()))); }
             catch (RuntimeException e) { Actions.say(this,"Open Special app access → Display over other apps → Snap Relay"); }
         });
-        text(page,"Native screenshots",17,INK,true);
-        text(page,"With ColorOS Snap Key set to Screenshot, leave Hold & release on Do nothing. To use hold for search, first set the ColorOS action to Nothing. The app’s separate Screenshot action requires confirmation.",14,SUB,false);
-        text(page,"Restart listening after reboot. No accessibility service. Log access is broad; only filtered key events are processed. No log history is saved.",14,SUB,false);
+        LinearLayout bgCard=box(page,false,Color.WHITE);
+        text(bgCard,"Background reliability",17,INK,true);
+        text(bgCard,"ColorOS may kill listeners that aren’t exempt from battery optimization. Allow background activity and lock Snap Relay in Recents to prevent drops.",14,SUB,false);
+        battery=button(bgCard,"Check battery setting",false);
+        battery.setOnClickListener(v->{
+            try { startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); }
+            catch (RuntimeException e) {
+                try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:"+getPackageName()))); }
+                catch (RuntimeException ignored) { Actions.say(this,"Open App info → Battery usage → Allow background activity"); }
+            }
+        });
+        text(page,"Native screenshots & side popup",17,INK,true);
+        text(page,"Recommended (no side popup): set ColorOS Snap Key to Nothing, keep Single on Flashlight, Double on Circle to Search, Hold on Do nothing, and use ColorOS’s 3-finger swipe for native screenshots. If you keep ColorOS on Screenshot, ColorOS draws the “Hold to take screenshot” hint on short presses and non-root apps cannot hide it.",14,SUB,false);
+        text(page,"No accessibility service. Log access is broad; only a header PID check and filtered key events are processed. No log history is saved.",14,SUB,false);
         button(page,"Setup & privacy",false).setOnClickListener(v->setup());
     }
     private void flashlightSettings() {
@@ -148,13 +167,13 @@ public class MainActivity extends Activity {
             .setPositiveButton("Close",null).show();
     }
     private boolean grant(String p) { return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED; }
-    private void start() {
-        try { startForegroundService(new Intent(this,Listener.class).setAction("START")); }
+    private void start(String action) {
+        try { startForegroundService(new Intent(this,Listener.class).setAction(action)); }
         catch (RuntimeException e) { Actions.say(this,"Start blocked: "+e.getClass().getSimpleName()); }
     }
     @Override public void onRequestPermissionsResult(int id,String[] perms,int[] results) {
         super.onRequestPermissionsResult(id,perms,results);
-        if (id==10 && grant(Manifest.permission.POST_NOTIFICATIONS)) start();
+        if (id==10 && grant(Manifest.permission.POST_NOTIFICATIONS)) start("START");
         else Actions.say(this,"Turn on notifications to see and stop the session.");
     }
     private final Runnable update = new Runnable() {
@@ -164,14 +183,23 @@ public class MainActivity extends Activity {
             torchState.setText(left>0 ? "Off in "+left+" s" : "");
             status.setText(allowed ? Listener.status : "Setup needed");
             detail.setText(allowed ? Listener.result : "Try any action below before granting log access.");
-            counts.setText("Named records: "+Listener.matches+"    •    Generic markers: "+Listener.markers);
+            counts.setText("Access: "+Listener.accessLabel()+"    •    Records: "+Listener.matches+"    •    Markers: "+Listener.markers);
             toggle.setText(Listener.active ? "Stop listening" : allowed ? "Start listening" : "View setup");
+            reconnect.setVisibility(allowed && Listener.active ? View.VISIBLE : View.GONE);
             h.postDelayed(this,500);
         }
     };
     @Override public void onResume() {
         super.onResume(); visible=true;
         access.setText(Settings.canDrawOverlays(this) ? "Access allowed · Manage" : "Access off · Open settings");
+        PowerManager pm=getSystemService(PowerManager.class);
+        boolean exempt=pm!=null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        battery.setText(exempt ? "Battery unrestricted · Manage" : "Battery restricted · Open settings");
+        if (!skipAutoStart() && Actions.prefs(this).getBoolean(Listener.WANTED,false)
+                && !Listener.active && grant(Manifest.permission.READ_LOGS)
+                && grant(Manifest.permission.POST_NOTIFICATIONS)) {
+            start("RECONNECT");
+        }
         update.run();
     }
     @Override public void onPause() { visible=false; h.removeCallbacks(update); super.onPause(); }

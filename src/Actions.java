@@ -10,8 +10,16 @@ final class Actions {
     static final String[] GESTURES = {"Single press", "Double press", "Hold & release"};
     static final String[] LABELS = {"Flashlight", "Screenshot", "Circle to Search", "Do nothing"};
     static final String CH = "requests";
+    // Recommended default layout: single=Flashlight, double=Circle to Search, hold=Do nothing.
+    // Works with ColorOS Snap Key set to Nothing (no side popup, use 3-finger swipe for screenshots)
+    // or Screenshot (native hold screenshot, no duplicate action).
+    static int defaultChoice(int gesture) {
+        if (gesture == 1) return 2;
+        if (gesture == 2) return 3;
+        return 0;
+    }
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("actions", 0); }
-    static int choice(Context c, int gesture) { return prefs(c).getInt("g"+gesture, gesture); }
+    static int choice(Context c, int gesture) { return prefs(c).getInt("g"+gesture, defaultChoice(gesture)); }
     static boolean locked(Context c) {
         return c.getSystemService(KeyguardManager.class).isKeyguardLocked() || !c.getSystemService(PowerManager.class).isInteractive();
     }

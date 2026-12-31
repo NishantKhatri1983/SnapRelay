@@ -8,6 +8,7 @@ import android.os.Bundle;
 /** Private notification target. Never renew consent via the exported launcher. */
 public final class ReconnectActivity extends MainActivity {
     private boolean pending;
+    @Override protected boolean skipAutoStart() { return true; }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         pending=state==null;
