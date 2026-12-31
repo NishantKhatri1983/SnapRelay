@@ -16,9 +16,9 @@ public final class BootReceiver extends BroadcastReceiver {
             return;
         }
         if (!Actions.prefs(context).getBoolean(Listener.WANTED, false)) return;
-        if (context.checkSelfPermission(Manifest.permission.READ_LOGS) != PackageManager.PERMISSION_GRANTED) {
-            return;
-        }
+        boolean canBridge = DevModeBridge.useBridge(context) && DevModeBridge.isTrustedProvider(context);
+        boolean canLogs = context.checkSelfPermission(Manifest.permission.READ_LOGS) == PackageManager.PERMISSION_GRANTED;
+        if (!canLogs && !canBridge) return;
         if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             return;
         }
@@ -28,7 +28,7 @@ public final class BootReceiver extends BroadcastReceiver {
             Listener.status = "Listening paused";
             Listener.result = "Tap to resume after restart";
             Listener.accessState = Recovery.LIMITED;
-            Listener.notifyPaused(context, "Listening paused", "Tap to resume and allow log access");
+            Listener.notifyPaused(context, "Listening paused", "Tap to resume key detection");
         }
     }
 }

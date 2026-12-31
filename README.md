@@ -2,11 +2,11 @@
 
 Turn the OPPO Snap Key into a timed flashlight switch and a shortcut to Circle to Search, while keeping native screenshots on hold. Snap Relay is a standalone Java app for Android. It needs no root, Shizuku, accessibility service, or network permission.
 
-**Signed release: 0.3.4 · Tested on OPPO Find X9 Pro (CPH2791), ColorOS 17 (0.3.0 hardware-tested; 0.3.4 recovery unit-tested) · Android 14+ required**
+**Signed release: 0.3.5 · Tested on OPPO Find X9 Pro (CPH2791), ColorOS 17 · Android 14+ required**
 
-**[Download the signed Android APK (v0.3.4)](https://github.com/NishantKhatri1983/SnapRelay/releases/download/v0.3.4/SnapRelay-0.3.4.apk)** · [Release notes and SHA-256](https://github.com/NishantKhatri1983/SnapRelay/releases/tag/v0.3.4)
+**[Download the signed Android APK (v0.3.5)](https://github.com/NishantKhatri1983/SnapRelay/releases/download/v0.3.5/SnapRelay-0.3.5.apk)** · [Release notes and SHA-256](https://github.com/NishantKhatri1983/SnapRelay/releases/tag/v0.3.5)
 
-Open the downloaded APK on your phone to install or update it in place over `0.3.0`. You do not need to compile anything. **Physical button detection requires [one-time ADB setup](#enable-button-detection)** on a fresh install.
+Open the downloaded APK on your phone to install or update it in place over `0.3.0` / `0.3.4`. You do not need to compile anything. **Physical button detection requires either [Dev Mode Tiles](#dev-mode-tiles-integration-optional) on Wi-Fi or [one-time ADB setup](#enable-button-detection)** on a fresh install.
 
 > This is device-specific software. It relies on a ColorOS key-event log format and requires broad Android log access. Read [Permissions and privacy](#permissions-and-privacy) before installing. Other devices or firmware revisions may not expose the same events.
 
@@ -51,6 +51,14 @@ Open Snap Relay, configure the gesture labels, and tap **Start listening**. Allo
 - If Android silently restricts access to Snap Relay's own logs or blocks permission, retries pause cleanly, `WANTED` stays set, and a notification prompts you to tap **Reconnect**. Opening Snap Relay also auto-resumes a stopped wanted session.
 - **Stop listening** cancels retries and clears `WANTED` so the listener stays off until you start it again.
 - Use the **Background reliability** card to exempt Snap Relay from ColorOS battery optimization and lock it in Recents.
+
+## Dev Mode Tiles integration (optional)
+
+If **Dev Mode Tiles (`com.nishant.devmode` v2.4+)** is installed and paired on the same phone, Snap Relay `0.3.5` automatically verifies its certificate (`31b11be948fdf9af7e948c43fe4e04314ecba823c4546872583aeb85c65da8ec`) and binds to `com.nishant.devmode.SnapRelayBridge` (no Shizuku, no Accessibility Service, no extra permissions):
+
+- **Auto-listen without the log-access prompt:** runs the fixed `uid=1000` key-event filter as `shell` (`:snapstream`) while Wireless Debugging is on over Wi-Fi, bypassing Android 17's `LogcatManagerService` consent dialog. Reconnects automatically when Wi-Fi returns.
+- **Silent native screenshots:** sends fixed message `201` (`input keyboard -d 0 keyevent 120`) for a native ColorOS screenshot with **no** right-side popup (with ColorOS Snap Key set to `Nothing`) and **no** `MediaProjection` consent dialog.
+- Opt-in toggles live in **Dev Mode Tiles → App bridge → Snap Relay** (all off by default). You can disable the bridge or switch to local `READ_LOGS` anytime in Snap Relay.
 
 ## About the ColorOS “Hold to take screenshot” side popup
 

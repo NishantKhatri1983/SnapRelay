@@ -42,6 +42,19 @@ final class Actions {
             return "Search requested";
         }
         if (what != 1 || !ShotActivity.unlocked(c)) return "Screenshot skipped";
+        if (DevModeBridge.useBridge(c) && DevModeBridge.isTrustedProvider(c)) {
+            Context app = c.getApplicationContext();
+            DevModeBridge.requestScreenshot(app, code -> {
+                if (code == DevModeBridge.REPLY_OK) {
+                    Listener.updateActionOutcome("Native screenshot taken");
+                } else {
+                    String msg = "Screenshot: " + DevModeBridge.describe(code);
+                    Listener.updateActionOutcome(msg);
+                    say(app, msg);
+                }
+            });
+            return "Native screenshot requested";
+        }
         Intent i = new Intent(c, ShotActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
         boolean foreground = c instanceof Activity || MainActivity.visible;

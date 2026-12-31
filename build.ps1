@@ -21,7 +21,7 @@ try {
   run "$Jdk\bin\java.exe" -cp "$work\test" local.snaprelay.TorchTest
   run "$Jdk\bin\java.exe" -cp "$work\test" local.snaprelay.RecoveryTest
   run "$Jdk\bin\java.exe" -cp "$work\test" local.snaprelay.LogProbeTest
-  $sources = @('Actions','BootReceiver','KeyStream','Listener','LogProbe','MainActivity','SearchActivity','ShotActivity','ShotService','Torch','TorchTiming','Recovery','ReconnectActivity') | ForEach-Object { "src\$_.java" }
+  $sources = @('Actions','BootReceiver','DevModeBridge','KeyStream','Listener','LogProbe','MainActivity','SearchActivity','ShotActivity','ShotService','Torch','TorchTiming','Recovery','ReconnectActivity') | ForEach-Object { "src\$_.java" }
   run "$Jdk\bin\javac.exe" --release 8 -encoding UTF-8 -classpath $platform -d "$work\classes" @sources
   run "$Jdk\bin\jar.exe" cf "$work\app.jar" -C "$work\classes" .
   run "$bt\d8.bat" --release --min-api 34 --lib $platform --output "$work\dex" "$work\app.jar"

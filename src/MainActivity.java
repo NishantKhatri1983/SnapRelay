@@ -18,8 +18,8 @@ public class MainActivity extends Activity {
     private final Handler h = new Handler(Looper.getMainLooper());
     private LinearLayout page;
     private TextView status, detail, counts;
-    private Button toggle, reconnect, access, battery;
-    private TextView torchState;
+    private Button toggle, reconnect, useLocal, bridgeToggle, bridgeOpen, access, battery;
+    private TextView bridgeState, torchState;
     protected boolean skipAutoStart() { return false; }
     private int dp(int x) { return Math.round(getResources().getDisplayMetrics().density*x); }
     private GradientDrawable bg(int color,int radius) {
@@ -57,18 +57,43 @@ public class MainActivity extends Activity {
         toggle=button(page,"Start listening",true);
         toggle.setOnClickListener(v->{
             if (Listener.active) startService(new Intent(this,Listener.class).setAction("STOP"));
-            else if (!grant(Manifest.permission.READ_LOGS)) setup();
+            else if (!canListen()) setup();
             else if (!grant(Manifest.permission.POST_NOTIFICATIONS)) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},10);
             else start("START");
         });
-        reconnect=button(page,"Reconnect reader now",false);
+        reconnect=button(page,"Reconnect now",false);
         reconnect.setVisibility(View.GONE);
         reconnect.setOnClickListener(v->{
-            if (!grant(Manifest.permission.READ_LOGS)) setup();
+            if (!canListen()) setup();
             else if (!grant(Manifest.permission.POST_NOTIFICATIONS)) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},10);
             else start("RECONNECT");
         });
-        text(page,"Streams are verified automatically and retry with backoff if interrupted. Opening Snap Relay resumes a stopped session. Stop ends all retries.",14,SUB,false);
+        useLocal=button(page,"Switch to local logcat",false);
+        useLocal.setVisibility(View.GONE);
+        useLocal.setOnClickListener(v->{
+            if (!grant(Manifest.permission.READ_LOGS)) setup();
+            else if (!grant(Manifest.permission.POST_NOTIFICATIONS)) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},10);
+            else start("LOCAL");
+        });
+        text(page,"Uses Dev Mode Tiles on Wi-Fi (no log prompt, native screenshots) when enabled and approved, or local READ_LOGS as fallback. Stop ends all retries.",14,SUB,false);
+        LinearLayout bridgeCard=box(page,false,PALE);
+        text(bridgeCard,"Dev Mode Tiles bridge",17,INK,true);
+        bridgeState=text(bridgeCard,"",14,INK,false);
+        bridgeToggle=button(bridgeCard,"Use Dev Mode Tiles",false);
+        bridgeToggle.setBackground(bg(Color.WHITE,24));
+        bridgeToggle.setOnClickListener(v->{
+            boolean next=!DevModeBridge.useBridge(this);
+            DevModeBridge.setUseBridge(this,next);
+            renderBridge();
+            if (Listener.active) start(next ? "RECONNECT" : "LOCAL");
+        });
+        bridgeOpen=button(bridgeCard,"Open Dev Mode Tiles → App bridge",false);
+        bridgeOpen.setBackground(bg(Color.WHITE,24));
+        bridgeOpen.setOnClickListener(v->{
+            Intent launch=getPackageManager().getLaunchIntentForPackage(DevModeBridge.PROVIDER_PKG);
+            if (launch!=null) startActivity(launch);
+            else Actions.say(this,"Dev Mode Tiles not installed");
+        });
         text(page,"\nGestures",21,INK,true);
         for (int n=0;n<3;n++) mapping(n);
         text(page,"Single waits 350 ms. Hold for 650 ms, then release. Only the flashlight can run while locked.",14,SUB,false);
@@ -167,6 +192,26 @@ public class MainActivity extends Activity {
             .setPositiveButton("Close",null).show();
     }
     private boolean grant(String p) { return checkSelfPermission(p)==PackageManager.PERMISSION_GRANTED; }
+    private boolean canListen() {
+        return grant(Manifest.permission.READ_LOGS)
+                || (DevModeBridge.useBridge(this) && DevModeBridge.isTrustedProvider(this));
+    }
+    private void renderBridge() {
+        boolean trusted=DevModeBridge.isTrustedProvider(this);
+        boolean enabled=DevModeBridge.useBridge(this);
+        if (!trusted) {
+            bridgeState.setText("Not installed or signer mismatch. Using local READ_LOGS only.");
+            bridgeToggle.setVisibility(View.GONE);
+            bridgeOpen.setVisibility(View.GONE);
+        } else {
+            bridgeState.setText(enabled
+                    ? "Verified & enabled. Allow Snap Relay key detection and native screenshot inside Dev Mode Tiles → App bridge."
+                    : "Installed & verified, currently turned off.");
+            bridgeToggle.setVisibility(View.VISIBLE);
+            bridgeToggle.setText(enabled ? "Bridge: ON · Tap to turn off" : "Bridge: OFF · Tap to turn on");
+            bridgeOpen.setVisibility(View.VISIBLE);
+        }
+    }
     private void start(String action) {
         try { startForegroundService(new Intent(this,Listener.class).setAction(action)); }
         catch (RuntimeException e) { Actions.say(this,"Start blocked: "+e.getClass().getSimpleName()); }
@@ -178,14 +223,16 @@ public class MainActivity extends Activity {
     }
     private final Runnable update = new Runnable() {
         @Override public void run() {
-            boolean allowed=grant(Manifest.permission.READ_LOGS);
+            boolean allowed=canListen();
             int left=Torch.remaining();
             torchState.setText(left>0 ? "Off in "+left+" s" : "");
             status.setText(allowed ? Listener.status : "Setup needed");
-            detail.setText(allowed ? Listener.result : "Try any action below before granting log access.");
-            counts.setText("Access: "+Listener.accessLabel()+"    •    Records: "+Listener.matches+"    •    Markers: "+Listener.markers);
+            detail.setText(allowed ? Listener.result : "Grant READ_LOGS or install Dev Mode Tiles.");
+            counts.setText("Mode: "+Listener.mode+"  •  Access: "+Listener.accessLabel()+"  •  Records: "+Listener.matches);
             toggle.setText(Listener.active ? "Stop listening" : allowed ? "Start listening" : "View setup");
             reconnect.setVisibility(allowed && Listener.active ? View.VISIBLE : View.GONE);
+            useLocal.setVisibility(grant(Manifest.permission.READ_LOGS) && Listener.active
+                    && "Dev Mode Tiles".equals(Listener.mode) ? View.VISIBLE : View.GONE);
             h.postDelayed(this,500);
         }
     };
@@ -195,10 +242,11 @@ public class MainActivity extends Activity {
         PowerManager pm=getSystemService(PowerManager.class);
         boolean exempt=pm!=null && pm.isIgnoringBatteryOptimizations(getPackageName());
         battery.setText(exempt ? "Battery unrestricted · Manage" : "Battery restricted · Open settings");
+        renderBridge();
         if (!skipAutoStart() && Actions.prefs(this).getBoolean(Listener.WANTED,false)
-                && !Listener.active && grant(Manifest.permission.READ_LOGS)
-                && grant(Manifest.permission.POST_NOTIFICATIONS)) {
-            start("RECONNECT");
+                && canListen() && grant(Manifest.permission.POST_NOTIFICATIONS)) {
+            if (!Listener.active) start("RECONNECT");
+            else if (Listener.accessState==Recovery.LIMITED && "Dev Mode Tiles".equals(Listener.mode)) start("RECONNECT");
         }
         update.run();
     }

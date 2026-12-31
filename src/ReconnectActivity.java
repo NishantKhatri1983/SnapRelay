@@ -22,7 +22,9 @@ public final class ReconnectActivity extends MainActivity {
         if (!pending) return;
         pending=false;
         if (!Actions.prefs(this).getBoolean(Listener.WANTED,false)) return;
-        if (checkSelfPermission(Manifest.permission.READ_LOGS)!=PackageManager.PERMISSION_GRANTED) return;
+        boolean canListen = checkSelfPermission(Manifest.permission.READ_LOGS)==PackageManager.PERMISSION_GRANTED
+                || (DevModeBridge.useBridge(this) && DevModeBridge.isTrustedProvider(this));
+        if (!canListen) return;
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) return;
         try { startForegroundService(new Intent(this,Listener.class).setAction("RECONNECT")); }
         catch (RuntimeException e) { Actions.say(this,"Tap Start to reconnect"); }
